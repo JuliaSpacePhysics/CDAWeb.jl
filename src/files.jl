@@ -29,25 +29,42 @@ end
 
 const _FileDescription = @NamedTuple{url::String, mime::String, start::DateTime, stop::DateTime}
 
+# Typed schema so parsing infers concretely
+struct _CDASFileDesc
+    Name::String
+    MimeType::String
+    StartTime::String
+    EndTime::String
+end
+
+struct _CDASFileResponse
+    FileDescription::Union{Vector{_CDASFileDesc}, Nothing}
+    Error::Union{Vector{String}, Nothing}
+end
+
+function _parse_file_descriptions(body)
+    r = JSON.parse(body, _CDASFileResponse)
+    if !isnothing(r.FileDescription)
+        return _FileDescription[
+            (; url = d.Name, mime = d.MimeType, start = _parse_cdas_time(d.StartTime), stop = _parse_cdas_time(d.EndTime))
+            for d in r.FileDescription
+        ]
+    end
+    errors = something(r.Error, String[])
+    isempty(errors) || first(errors) == "No data available." || error("CDAWeb: ", join(errors, "; "))
+    return _FileDescription[]
+end
+
 # No data is 200 with `{}`, or 404 with `"Error": ["No data available."]`; other errors' bodies may be HTML
 function _get_file_descriptions(url::String)
     @debug "Requesting data from CDAWeb: $(url)"
-    response = try
+    response::HTTP.Response = try
         _http_get(url)
     catch e
         e isa HTTP.StatusError && e.status == 404 || rethrow()
-        e.response
+        (e::HTTP.StatusError).response
     end
-    data = JSON.parse(response.body)
-    if haskey(data, "FileDescription")
-        return _FileDescription[
-            (; url = d["Name"], mime = d["MimeType"], start = _parse_cdas_time(d["StartTime"]), stop = _parse_cdas_time(d["EndTime"]))
-            for d in data["FileDescription"]
-        ]
-    end
-    errors = get(data, "Error", ())
-    isempty(errors) || first(errors) == "No data available." || error("CDAWeb: ", join(errors, "; "))
-    return _FileDescription[]
+    return _parse_file_descriptions(response.body::Vector{UInt8})
 end
 
 _parse_cdas_time(s) = DateTime(chopsuffix(s, "Z"))

@@ -178,7 +178,8 @@ end
     @test_throws "did you mean AC_H2_MFI" CDAWeb.Dataset("ac_h2_mf")
     @test CDAWeb.Dataset(res.Doi) == CDAWeb.Dataset(res.SpaseResourceId) == CDAWeb.Dataset(id)
     t0, t1 = DateTime(2020, 1, 1), DateTime(2020, 1, 3)
-    @test basename.(remotefiles(CDAWeb.Dataset(id), t0, t1)) == basename.(get_data_files(id, t0, t1))
+    files = @inferred remotefiles(CDAWeb.Dataset(id), t0, t1)
+    @test basename.(files) == basename.(get_data_files(id, t0, t1))
 end
 
 @testset "Master CDFs fetched one at a time" begin
