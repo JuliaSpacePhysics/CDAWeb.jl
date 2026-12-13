@@ -13,14 +13,6 @@ function _download_file(url, dataset, args...; dir=joinpath(_data_cache_path(), 
     return output
 end
 
-function no_data_available(data)
-    return if haskey(data, "Error")
-        data["Error"][1] == "No data available."
-    else
-        isempty(data)
-    end
-end
-
 function _build_request_url(dataset, variable, start_time, stop_time; format="cdf")
     start_str = _format_time(start_time)
     stop_str = _format_time(stop_time)
@@ -37,22 +29,25 @@ end
 
 const _FileDescription = @NamedTuple{url::String, mime::String, start::DateTime, stop::DateTime}
 
-function _get_file_descriptions(args...; status_exception=false, kw...)::Vector{_FileDescription}
-    url = _build_request_url(args...; kw...)
+# No data is 200 with `{}`, or 404 with `"Error": ["No data available."]`; other errors' bodies may be HTML
+function _get_file_descriptions(url::String)
     @debug "Requesting data from CDAWeb: $(url)"
-    # Set headers to request JSON response
-    response = _http_get(url; status_exception)
-    data = JSON.parse(String(response.body))
-    return if haskey(data, "FileDescription")
-        [(; url = desc["Name"], mime = desc["MimeType"],
-            start = _parse_cdas_time(desc["StartTime"]), stop = _parse_cdas_time(desc["EndTime"]))
-         for desc in data["FileDescription"]]
-    elseif no_data_available(data)
-        _FileDescription[]
-    else
-        # try again and set status_exception to true to throw an error
-        _get_file_descriptions(args...; status_exception=true, kw...)
+    response = try
+        _http_get(url)
+    catch e
+        e isa HTTP.StatusError && e.status == 404 || rethrow()
+        e.response
     end
+    data = JSON.parse(response.body)
+    if haskey(data, "FileDescription")
+        return _FileDescription[
+            (; url = d["Name"], mime = d["MimeType"], start = _parse_cdas_time(d["StartTime"]), stop = _parse_cdas_time(d["EndTime"]))
+            for d in data["FileDescription"]
+        ]
+    end
+    errors = get(data, "Error", ())
+    isempty(errors) || first(errors) == "No data available." || error("CDAWeb: ", join(errors, "; "))
+    return _FileDescription[]
 end
 
 _parse_cdas_time(s) = DateTime(chopsuffix(s, "Z"))
@@ -69,7 +64,7 @@ Base.showerror(io::IO, e::_NotCDF) = print(io, e.dataset, "'s original files are
 
 """Fetch files from API, download them, and add to cache."""
 function _fetch_and_cache_files!(t0, t1, args...; disable_cache=false, kw...)
-    descs = _get_file_descriptions(args..., t0, t1; kw...)
+    descs = _get_file_descriptions(_build_request_url(args..., t0, t1; kw...))
     if length(args) == 1 && any(d -> d.mime != "application/x-cdf", descs)
         lock(() -> push!(_NOT_CDF, only(args)), _METADATA_LOCK)
         throw(_NotCDF(only(args)))
