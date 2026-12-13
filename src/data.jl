@@ -1,4 +1,5 @@
-_format_time(time) = Dates.format(time, "yyyymmddTHHMMSS") * "Z"
+const _CDAS_TIME_FORMAT = dateformat"yyyymmddTHHMMSS\Z"
+_format_time(time) = Dates.format(time, _CDAS_TIME_FORMAT)
 _format_time(time::AbstractString) = _format_time(DateTime(time))
 
 # https://github.com/SciQLop/PyISTP/blob/main/pyistp/_impl.py#L16
