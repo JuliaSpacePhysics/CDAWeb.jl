@@ -2,7 +2,7 @@
 
 [![DOI](https://zenodo.org/badge/1061976595.svg)](https://doi.org/10.5281/zenodo.17519096)
 
-Julia interface to NASA's CDAWeb RESTful services for accessing space physics data.
+Julia interface to NASA's CDAWeb for discovering space physics datasets and reading time series.
 
 ## Quick Start
 
